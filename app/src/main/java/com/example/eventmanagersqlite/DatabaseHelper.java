@@ -1,4 +1,3 @@
-
 package com.example.eventmanagersqlite;
 
 import android.content.ContentValues;
@@ -11,27 +10,29 @@ import android.database.sqlite.SQLiteOpenHelper;
 import java.util.ArrayList;
 
 /**
- * Manages SQLite storage for the Event Manager application.
+ * Database helper for the Event Manager app.
  *
- * Responsibilities:
- * 1. Create the events database table.
- * 2. Insert new events.
- * 3. Retrieve all saved events.
- * 4. Update existing events.
- * 5. Delete events by their database ID.
+ * This class sits on top of Android's SQLiteOpenHelper and handles all
+ * communication with the SQLite database. It is responsible for creating
+ * the "events" table the first time the app runs, and it provides simple
+ * methods to insert, read, update and delete events.
  *
- * Events remain stored when the application is closed or restarted.
+ * All event data is stored on the device, so it survives app restarts
+ * and the user closing the app.
  */
 public class DatabaseHelper extends SQLiteOpenHelper {
 
-    // Database configuration
+    // Name of the SQLite database file on the device.
     private static final String DATABASE_NAME = "event_manager.db";
+
+    // Database schema version. Bump this when the table structure changes
+    // so that onUpgrade() can migrate old data.
     private static final int DATABASE_VERSION = 1;
 
-    // Table name
+    // Name of the table that stores the events.
     private static final String TABLE_EVENTS = "events";
 
-    // Table columns
+    // Column names used in the events table.
     private static final String COLUMN_ID = "id";
     private static final String COLUMN_NAME = "name";
     private static final String COLUMN_DATE = "date";
@@ -40,11 +41,13 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     private static final String COLUMN_TYPE = "type";
     private static final String COLUMN_STATUS = "status";
 
-    /**
-     * SQL statement used to create the events table.
+    /*
+     * SQL used to create the events table.
      *
-     * The ID is generated automatically by SQLite.
-     * The remaining columns store the event details.
+     * The id column is an auto-incrementing primary key, so SQLite assigns
+     * a unique integer to every row automatically. Every other column is
+     * declared NOT NULL to make sure an event cannot be saved with missing
+     * details.
      */
     private static final String CREATE_EVENTS_TABLE =
             "CREATE TABLE " + TABLE_EVENTS + " (" +
@@ -58,14 +61,21 @@ public class DatabaseHelper extends SQLiteOpenHelper {
                     ")";
 
     /**
-     * Opens or creates the application's SQLite database.
+     * Creates a helper that points at the app's SQLite database.
+     *
+     * The database is not opened right away. SQLiteOpenHelper only opens
+     * (or creates) it the first time getReadableDatabase() or
+     * getWritableDatabase() is called.
      */
     public DatabaseHelper(Context context) {
         super(context, DATABASE_NAME, null, DATABASE_VERSION);
     }
 
     /**
-     * Creates the events table when the database is first created.
+     * Called once, the first time the database is created.
+     *
+     * We simply run the CREATE TABLE statement so the events table exists
+     * before any of the CRUD methods are used.
      */
     @Override
     public void onCreate(SQLiteDatabase db) {
@@ -73,10 +83,12 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     }
 
     /**
-     * Handles database schema upgrades.
+     * Called when the database version number is increased.
      *
-     * We will implement a proper migration here if a future
-     * exercise requires changing the existing database structure.
+     * There is nothing to migrate yet because we only have version 1.
+     * When a future version changes the table structure, the migration
+     * logic (for example, ALTER TABLE or copying data into a new table)
+     * should be added here.
      */
     @Override
     public void onUpgrade(
@@ -84,14 +96,14 @@ public class DatabaseHelper extends SQLiteOpenHelper {
             int oldVersion,
             int newVersion
     ) {
-        // No upgrade is required for database version 1.
+        // No migration needed for version 1.
     }
 
     /**
-     * Inserts a new event into SQLite.
+     * Inserts a new event into the events table.
      *
-     * @param event event to store
-     * @return generated database ID, or -1 if insertion fails
+     * Takes the Event object to save, and returns the auto-generated
+     * row ID, or -1 if the insert failed.
      */
     public long insertEvent(Event event) {
 
@@ -102,9 +114,11 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     }
 
     /**
-     * Retrieves all saved events from SQLite.
+     * Reads every event from the database.
      *
-     * @return list of events ordered by database ID, newest first
+     * Rows are returned newest first (highest ID first), which matches the
+     * order the events are usually displayed in the UI. Returns a list of
+     * all stored events.
      */
     public ArrayList<Event> getAllEvents() {
 
@@ -112,8 +126,13 @@ public class DatabaseHelper extends SQLiteOpenHelper {
 
         SQLiteDatabase db = getReadableDatabase();
 
+        // Sort by ID descending so the most recently added event is first.
         String orderBy = COLUMN_ID + " DESC";
 
+        /*
+         * The cursor is used in a try-with-resources block so it is closed
+         * automatically, even if an exception is thrown while reading rows.
+         */
         try (Cursor cursor = db.query(
                 TABLE_EVENTS,
                 null,
@@ -124,6 +143,7 @@ public class DatabaseHelper extends SQLiteOpenHelper {
                 orderBy
         )) {
 
+            // Look up column indexes once, outside the loop, for efficiency.
             int idIndex = cursor.getColumnIndexOrThrow(COLUMN_ID);
             int nameIndex = cursor.getColumnIndexOrThrow(COLUMN_NAME);
             int dateIndex = cursor.getColumnIndexOrThrow(COLUMN_DATE);
@@ -132,6 +152,7 @@ public class DatabaseHelper extends SQLiteOpenHelper {
             int typeIndex = cursor.getColumnIndexOrThrow(COLUMN_TYPE);
             int statusIndex = cursor.getColumnIndexOrThrow(COLUMN_STATUS);
 
+            // Walk through each row and turn it into an Event object.
             while (cursor.moveToNext()) {
 
                 long id = cursor.getLong(idIndex);
@@ -160,13 +181,15 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     }
 
     /**
-     * Updates an existing event using its database ID.
+     * Updates an existing event, matching it by its database ID.
      *
-     * @param event event containing the updated values and existing ID
-     * @return true if a database record was updated
+     * Takes the event that carries the new values and the existing ID,
+     * and returns true if a row was actually updated.
      */
     public boolean updateEvent(Event event) {
 
+        // An event without a valid ID was never saved, so there is nothing
+        // to update.
         if (event.getId() <= 0) {
             return false;
         }
@@ -186,13 +209,14 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     }
 
     /**
-     * Deletes an event by its database ID.
+     * Deletes the event that matches the given database ID.
      *
-     * @param eventId ID of the event to delete
-     * @return true if a database record was deleted
+     * Takes the ID of the event to remove, and returns true if a row was
+     * actually deleted.
      */
     public boolean deleteEvent(long eventId) {
 
+        // Invalid IDs cannot match any row, so stop early.
         if (eventId <= 0) {
             return false;
         }
@@ -209,9 +233,10 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     }
 
     /**
-     * Converts an Event object into values suitable for SQLite.
+     * Builds the ContentValues used by insert and update.
      *
-     * The ID is omitted because SQLite generates it automatically.
+     * The ID is deliberately left out: SQLite generates it on insert, and
+     * on update the ID is passed separately in the WHERE clause.
      */
     private ContentValues eventToContentValues(Event event) {
 
